@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Minutes: meeting summariser</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:wght@400;600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--bg:#EEF1F4;--panel:#FFFFFF;--ink:#14212B;--mute:#5B6B78;--line:#D5DCE2;--accent:#0F6E6E;--accent-ink:#FFFFFF;--warn:#A4510A;--sheet:#FFFFFF;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0F161C;--panel:#18222A;--ink:#E7EDF2;--mute:#92A2AF;--line:#2A3843;--accent:#4FB8B0;--accent-ink:#06201E;--warn:#F0A25A;--sheet:#1B2630;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0F161C;--panel:#18222A;--ink:#E7EDF2;--mute:#92A2AF;--line:#2A3843;--accent:#4FB8B0;--accent-ink:#06201E;--warn:#F0A25A;--sheet:#1B2630;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.55 "IBM Plex Sans",system-ui,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px}
+h1{font:700 26px/1.2 "Source Serif 4",Georgia,serif;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 20px;max-width:60ch}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+label{display:block;font-weight:500;font-size:13px;margin:0 0 4px}
+input[type=text],input[type=date],textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+textarea{min-height:230px;resize:vertical;line-height:1.5}
+.row{display:grid;grid-template-columns:1fr 150px;gap:10px;margin-bottom:10px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:14px 0 12px}
+.tab{font:inherit;font-weight:500;background:none;border:0;color:var(--mute);padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+button:focus-visible,.tab:focus-visible,input:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;border-radius:6px;cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.rec{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
+.live .dot{background:#D33;animation:p 1.1s infinite}
+@keyframes p{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.live .dot{animation:none}}
+.drop{display:block;border:1.5px dashed var(--line);border-radius:8px;padding:22px;text-align:center;color:var(--mute);cursor:pointer}
+.drop.over{border-color:var(--accent);color:var(--ink)}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.meta{color:var(--mute);font-size:13px;margin-left:auto}
+.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:4px;padding:28px 30px;font-family:"Source Serif 4",Georgia,serif;line-height:1.6;min-height:420px}
+.sheet h2{font:700 22px/1.25 "Source Serif 4",Georgia,serif;margin:0}
+.sheet .when{color:var(--mute);font-family:"IBM Plex Sans",sans-serif;font-size:13px;margin:2px 0 14px;padding-bottom:12px;border-bottom:2px solid var(--ink)}
+.sheet h3{font:600 15px/1.3 "IBM Plex Sans",sans-serif;margin:20px 0 6px;color:var(--accent)}
+.sheet ul{margin:0;padding-left:20px}
+.sheet li{margin:3px 0}
+.topic{font-weight:600;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-family:"IBM Plex Sans",sans-serif;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500;font-size:13px}
+.tablewrap{overflow-x:auto}
+.empty{color:var(--mute);font-family:"IBM Plex Sans",sans-serif}
+.err{color:var(--warn);font-size:14px;margin-top:10px}
+details.set{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 12px;background:var(--bg)}
+details.set summary{cursor:pointer;font-weight:500;font-size:13px}
+details.set .k{display:flex;gap:8px;margin-top:8px}
+details.set .k input{flex:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Meeting minutes, written for you</h1>
+  <p class="sub">Record a meeting, upload a transcript or notes, and get tidy minutes with discussion points, decisions and action items. Works offline, or with a free Google Gemini key for better summaries.</p>
+  <div class="grid">
+    <section class="panel" aria-label="Meeting input">
+      <details class="set" id="setbox"><summary id="keystate">AI summary (optional): free Google Gemini key</summary>
+        <div class="k"><input type="password" id="key" placeholder="Gemini API key (AIza…)" autocomplete="off" spellcheck="false"></div>
+        <div class="k"><input type="text" id="model" placeholder="Model (default: gemini-flash-latest)" autocomplete="off" spellcheck="false"><button class="btn" id="savekey" type="button">Save</button><button class="btn" id="delkey" type="button">Remove</button></div>
+        <p class="hint">Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Without a key the page still works using a basic offline summary that runs in your browser and sends nothing anywhere. With a key, the transcript is sent from your browser to Google only. On Google’s free tier, content may be used to improve their products, so check their terms before sending sensitive meetings.</p>
+      </details>
+      <div class="row">
+        <div><label for="title">Meeting title</label><input type="text" id="title" placeholder="Weekly product sync"></div>
+        <div><label for="date">Date</label><input type="date" id="date"></div>
+      </div>
+      <div><label for="people">Attendees (optional)</label><input type="text" id="people" placeholder="Aisha, Wei, Daniel"></div>
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" aria-selected="true" data-t="rec">Record voice</button>
+        <button class="tab" role="tab" aria-selected="false" data-t="up">Upload document</button>
+      </div>
+      <div id="p-rec">
+        <div class="rec" id="recbox">
+          <button class="btn primary" id="mic">Start recording</button>
+          <span class="dot"></span><span id="recstate">Not recording</span>
+        </div>
+        <p class="hint" id="rechint">Speak near your microphone. Words appear in the transcript below as you talk. Pause or stop at any time.</p>
+      </div>
+      <div id="p-up" hidden>
+        <label class="drop" id="drop" tabindex="0">Drop a file here or click to choose<br><small>.txt .md .vtt .srt .csv .json .docx</small>
+          <input type="file" id="file" accept=".txt,.md,.vtt,.srt,.csv,.json,.docx" multiple hidden>
+        </label>
+        <p class="hint">Zoom, Teams and Meet transcripts (.vtt) work well. For audio files, export the transcript from your meeting tool first.</p>
+      </div>
+      <div style="margin-top:14px"><label for="tx">Transcript or notes (you can edit or paste here)</label>
+        <textarea id="tx" placeholder="Transcript will appear here…"></textarea></div>
+      <div class="bar">
+        <button class="btn primary" id="go">Create minutes</button>
+        <button class="btn" id="clear">Clear</button>
+        <span class="meta" id="count">0 words</span>
+      </div>
+      <div class="err" id="err" role="alert"></div>
+    </section>
+    <section aria-label="Minutes">
+      <div class="sheet" id="sheet"><p class="empty">Your minutes will appear here. Add a transcript, then choose Create minutes.</p></div>
+      <div class="bar"><button class="btn" id="copy" disabled>Copy minutes</button><button class="btn" id="dlw" disabled>Download Word (.docx)</button><button class="btn" id="dlx" disabled>Download Excel (.xlsx)</button><button class="btn" id="dl" disabled>Download .md</button></div>
+    </section>
+  </div>
+</div>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var tx=$("tx"),errEl=$("err"),sheet=$("sheet"),minutes=null,md="",cur=null;
+$("date").value=new Date().toISOString().slice(0,10);
+function words(){var n=(tx.value.trim().match(/\S+/g)||[]).length;$("count").textContent=n+" words"}
+tx.addEventListener("input",words);
+function append(t){if(!t)return;tx.value=(tx.value&&!/\s$/.test(tx.value)?tx.value+" ":tx.value)+t;words()}
+function err(m){errEl.textContent=m||""}
+
+// tabs
+document.querySelectorAll(".tab").forEach(function(b){b.onclick=function(){
+  document.querySelectorAll(".tab").forEach(function(x){x.setAttribute("aria-selected",x===b)});
+  $("p-rec").hidden=b.dataset.t!=="rec";$("p-up").hidden=b.dataset.t!=="up"}});
+
+// voice recording (Web Speech API, Chrome / Edge / Safari)
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null,listening=false,wantOn=false,base="";
+function setRec(on,msg){listening=on;$("recbox").classList.toggle("live",on);$("mic").textContent=on?"Stop recording":"Start recording";$("recstate").textContent=msg||(on?"Listening…":"Not recording")}
+function stopRec(msg){wantOn=false;if(rec){try{rec.stop()}catch(e){}}setRec(false,msg)}
+if(!SR)$("rechint").textContent="Voice recording isn’t supported in this browser. Use Chrome, Edge or Safari, or paste or upload a transcript instead.";
+function startRec(){
+  rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||"en-US";
+  rec.onresult=function(e){var fin="",part="";for(var i=0;i<e.results.length;i++){var r=e.results[i];if(r.isFinal)fin+=r[0].transcript+" ";else part+=r[0].transcript}
+    var add=(fin+part).trim();tx.value=base+(base&&add?" ":"")+add;words()};
+  rec.onerror=function(e){if(e.error==="not-allowed"||e.error==="service-not-allowed"){wantOn=false;setRec(false);err("Microphone access was declined. You can still paste or upload a transcript.")}};
+  rec.onend=function(){if(wantOn){base=tx.value.trim();try{startRec()}catch(x){setRec(false,"Stopped")}}else setRec(false,"Stopped")};
+  rec.start();
+}
+$("mic").onclick=function(){
+  err("");
+  if(!SR){err("Voice recording isn’t supported in this browser. Paste or upload a transcript instead.");return}
+  if(listening){stopRec("Stopped");return}
+  base=tx.value.trim();wantOn=true;
+  try{startRec();setRec(true)}catch(x){wantOn=false;err("Couldn’t start recording. Try again.")}
+};
+
+// uploads
+function readFile(f){
+  var n=f.name.toLowerCase();
+  if(n.endsWith(".docx")){return f.arrayBuffer().then(function(b){return JSZip.loadAsync(b)}).then(function(z){return z.file("word/document.xml").async("string")}).then(function(x){
+    return x.replace(/<\/w:p>/g,"\n").replace(/<w:tab\/>/g," ").replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'")})}
+  return f.text().then(function(t){
+    if(n.endsWith(".vtt")||n.endsWith(".srt"))t=t.replace(/^WEBVTT.*$/m,"").replace(/^\d+\s*$/gm,"").replace(/^[\d:.,]+\s*-->.*$/gm,"").replace(/<[^>]+>/g,"").replace(/\n{2,}/g,"\n");
+    return t.trim()})}
+function handle(files){err("");
+  Array.prototype.reduce.call(files,function(p,f){return p.then(function(){return readFile(f).then(function(t){append(t)}).catch(function(){err("Couldn’t read "+f.name+". Try saving it as .txt or .docx.")})})},Promise.resolve())}
+var drop=$("drop");
+$("file").onchange=function(e){handle(e.target.files);e.target.value=""};
+drop.onkeydown=function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();$("file").click()}};
+["dragenter","dragover"].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.add("over")})});
+["dragleave","drop"].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.remove("over")})});
+drop.addEventListener("drop",function(e){handle(e.dataTransfer.files)});
+
+$("clear").onclick=function(){stopRec();tx.value="";base="";words();err("")};
+
+// summarise
+// ---------- Gemini (optional) ----------
+var notice="";
+function lsGet(k){try{return localStorage.getItem(k)||""}catch(e){return ""}}
+function getKey(){return lsGet("minutes_gemini_key")}
+function keyUI(){$("keystate").textContent=getKey()?"Google Gemini key saved ✓":"AI summary (optional): free Google Gemini key";$("key").value="";$("model").value=lsGet("minutes_gemini_model")}
+$("savekey").onclick=function(){var v=$("key").value.trim(),m=$("model").value.trim();
+  try{if(v)localStorage.setItem("minutes_gemini_key",v);if(m)localStorage.setItem("minutes_gemini_model",m);else localStorage.removeItem("minutes_gemini_model")}catch(e){err("Couldn’t save in this browser.")}keyUI()};
+$("delkey").onclick=function(){try{localStorage.removeItem("minutes_gemini_key");localStorage.removeItem("minutes_gemini_model")}catch(e){}keyUI()};
+keyUI();
+function gemini(model,prompt){
+  return fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{method:"POST",
+    headers:{"content-type":"application/json","x-goog-api-key":getKey()},
+    body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{responseMimeType:"application/json",temperature:0.2}})})
+  .catch(function(){throw {code:"network"}})
+  .then(function(r){
+    if(r.ok)return r.json();
+    return r.text().then(function(t){
+      if(r.status===404)throw {code:"model"};
+      if(r.status===429)throw {code:"quota"};
+      if(r.status===401||r.status===403||/API key|API_KEY/i.test(t))throw {code:"auth"};
+      throw {code:"failed"}})})
+  .then(function(d){
+    var c=d.candidates&&d.candidates[0],t=c&&c.content&&c.content.parts?c.content.parts.map(function(x){return x.text||""}).join(""):"";
+    t=t.replace(/```json|```/g,"").trim();var a=t.indexOf("{"),b=t.lastIndexOf("}");
+    return JSON.parse(a>=0&&b>a?t.slice(a,b+1):t)})}
+function callGemini(prompt){
+  var first=lsGet("minutes_gemini_model")||"gemini-flash-latest",list=[first];
+  if(first!=="gemini-flash-lite-latest")list.push("gemini-flash-lite-latest");
+  return list.reduce(function(p,m){return p.catch(function(e){if(e&&e.code!=="model"&&e!==null)throw e;return gemini(m,prompt)})},Promise.reject(null))}
+
+// ---------- Basic offline summariser (no AI, no network) ----------
+var STOP={};("the a an and or but of to in on for with is are was were be been it this that we you i they he she at as by from so if then there their our your my not no yes do does did have has had will would can could should just about into over also very more some any what when which who how than them these those its like going get got know think okay ok yeah well right need needs want let lets one all out up can").split(" ").forEach(function(w){STOP[w]=1});
+var NOTNAME={We:1,I:1,They:1,It:1,This:1,That:1,There:1,The:1,You:1,He:1,She:1,And:1,But:1,So:1,Then:1,Also:1,Please:1,Let:1,"Let’s":1,Okay:1,Yes:1,No:1};
+var MON="jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
+var DUE1=new RegExp("\\b(?:by|before|until|due(?: on)?|on)\\s+((?:next |this )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|tomorrow|today|end of (?:the )?(?:day|week|month|quarter|year)|eod|eow|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:"+MON+")[a-z]*|(?:"+MON+")[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?)","i");
+var DUE2=/\b(next week|next month|this week|tomorrow|end of (?:the )?(?:week|month|quarter))\b/i;
+function words_(s){return (s.toLowerCase().match(/[a-z][a-z'’-]{2,}/g)||[]).map(function(w){return w.replace(/['’](?:s|ll|re|ve|d)$/,"").replace(/['’-]+$/,"")}).filter(function(w){return w.length>2&&!STOP[w]})}
+function clip(s){s=s.replace(/\s+/g," ").trim();return s.length>220?s.slice(0,217).replace(/\s+\S*$/,"")+"…":s}
+function localSummarise(text){
+  var speakers={},sents=[];
+  text.split(/\n+/).forEach(function(l){
+    l=l.trim().replace(/^\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s*/,"");if(!l)return;
+    var sp="",m=l.match(/^([A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)?)\s*[:–-]\s+(.+)$/);
+    if(m&&m[1].length<=24&&!NOTNAME[m[1]]){sp=m[1];l=m[2];speakers[sp]=1}
+    (l.match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g)||[]).forEach(function(s){s=s.trim();if(s.split(/\s+/).length>=4)sents.push({t:s,sp:sp})})});
+  var freq={};sents.forEach(function(s){words_(s.t).forEach(function(w){freq[w]=(freq[w]||0)+1})});
+  sents.forEach(function(s,i){var w=words_(s.t);s.i=i;s.score=w.reduce(function(a,x){return a+(freq[x]||0)},0)/Math.sqrt(w.length||1)});
+  var dec=[],act=[],qs=[],rest=[];
+  sents.forEach(function(s){
+    if(/\?\s*["')\]]*$/.test(s.t)){qs.push(s);return}
+    if(/\b(decided|agreed|approved|confirmed|settled on|resolved|we(?:’|')ll go with|let(?:’|')s go with|we(?:’|')re going with|final decision)\b/i.test(s.t)){dec.push(s);return}
+    if(/\b(will|need to|needs to|should|must|to-?do|action item|follow[- ]up|going to|responsible for|assigned|can you|please)\b/i.test(s.t)||/\b[A-Za-z]+(?:’|')ll\b/.test(s.t)){act.push(s);return}
+    rest.push(s)});
+  function top(a,n){return a.slice().sort(function(x,y){return y.score-x.score}).slice(0,n).sort(function(x,y){return x.i-y.i})}
+  var summary=top(sents.filter(function(s){return !/\?\s*$/.test(s.t)}),3).map(function(s){return clip(s.t)}).join(" ");
+  var actions=act.slice(0,12).map(function(s){
+    var owner="",m=s.t.match(/^([A-Z][a-z]+)\b[,]?\s+(?:will|to|should|needs? to|is going to|can|must)\b/);
+    if(m&&!NOTNAME[m[1]])owner=m[1];else if(/^I(?:’|')?(?:ll| will| am going to|’m going to|'m going to| need to| can| should)\b/.test(s.t)&&s.sp)owner=s.sp;
+    var due="",d=s.t.match(DUE1);if(d)due=d[1];else{d=s.t.match(DUE2);if(d)due=d[1]}
+    return {task:clip(s.t),owner:owner,due:due}});
+  var discussion=[];
+  if(rest.length){var k=Math.max(1,Math.min(4,Math.ceil(rest.length/6))),size=Math.ceil(rest.length/k);
+    for(var i=0;i<rest.length;i+=size){var ch=rest.slice(i,i+size),f={};
+      ch.forEach(function(s){words_(s.t).forEach(function(w){w=w.replace(/s$/,"");f[w]=(f[w]||0)+1})});
+      var kw=Object.keys(f).sort(function(a,b){return f[b]-f[a]}).slice(0,2).map(function(w){return w.charAt(0).toUpperCase()+w.slice(1)});
+      discussion.push({topic:kw.length?kw.join(" and "):"Discussion",points:top(ch,3).map(function(s){return clip(s.t)})})}}
+  return {title:"",attendees:Object.keys(speakers),summary:summary,discussion:discussion,
+    decisions:dec.slice(0,10).map(function(s){return clip(s.t)}),actions:actions,questions:qs.slice(0,8).map(function(s){return clip(s.t)})}}
+function summarise(prompt,text){
+  notice="";
+  if(!getKey()){notice="Basic offline summary (no AI). Add a free Gemini key at the top of the left panel for better minutes.";return Promise.resolve(localSummarise(text))}
+  return callGemini(prompt).catch(function(e){
+    var why=e&&e.code==="auth"?"the Gemini key was rejected":e&&e.code==="quota"?"the free quota is used up for now":e&&e.code==="model"?"that model name isn’t available to your key":e&&e.code==="network"?"Google couldn’t be reached":"Gemini returned an unusable answer";
+    notice="Showing a basic offline summary because "+why+".";return localSummarise(text)})}
+
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function list(arr){var u=el("ul");arr.forEach(function(a){u.appendChild(el("li",null,a))});return u}
+function section(h,node){sheet.appendChild(el("h3",null,h));sheet.appendChild(node)}
+function render(m){
+  sheet.textContent="";
+  var title=$("title").value.trim()||m.title||"Meeting minutes";
+  sheet.appendChild(el("h2",null,title));
+  var d=$("date").value;var att=(m.attendees&&m.attendees.length?m.attendees:$("people").value.split(",").map(function(s){return s.trim()}).filter(Boolean));
+  sheet.appendChild(el("div","when",(d?new Date(d+"T00:00").toLocaleDateString(undefined,{year:"numeric",month:"long",day:"numeric"}):"")+(att.length?(d?" · ":"")+"Attendees: "+att.join(", "):"")));
+  if(m.summary)section("Summary",el("p",null,m.summary));
+  if(m.discussion&&m.discussion.length){var w=el("div");m.discussion.forEach(function(t){w.appendChild(el("div","topic",t.topic));w.appendChild(list(t.points||[]))});section("Discussion points",w)}
+  if(m.decisions&&m.decisions.length)section("Decisions",list(m.decisions));
+  if(m.actions&&m.actions.length){
+    var tb=el("table"),hd=el("tr");["Action","Owner","Due"].forEach(function(h){hd.appendChild(el("th",null,h))});tb.appendChild(hd);
+    m.actions.forEach(function(a){var r=el("tr");[a.task,a.owner||"Unassigned",a.due||"Not set"].forEach(function(v){r.appendChild(el("td",null,v))});tb.appendChild(r)});
+    var tw=el("div","tablewrap");tw.appendChild(tb);section("Action items",tw)}
+  if(m.questions&&m.questions.length)section("Open questions",list(m.questions));
+  // markdown
+  var L=["# "+title,""];if(d)L.push("**Date:** "+d);if(att.length)L.push("**Attendees:** "+att.join(", "));L.push("");
+  if(m.summary)L.push("## Summary",m.summary,"");
+  if(m.discussion&&m.discussion.length){L.push("## Discussion points");m.discussion.forEach(function(t){L.push("**"+t.topic+"**");(t.points||[]).forEach(function(p){L.push("- "+p)});L.push("")})}
+  if(m.decisions&&m.decisions.length){L.push("## Decisions");m.decisions.forEach(function(p){L.push("- "+p)});L.push("")}
+  if(m.actions&&m.actions.length){L.push("## Action items","| Action | Owner | Due |","|---|---|---|");m.actions.forEach(function(a){L.push("| "+a.task+" | "+(a.owner||"Unassigned")+" | "+(a.due||"Not set")+" |")});L.push("")}
+  if(m.questions&&m.questions.length){L.push("## Open questions");m.questions.forEach(function(p){L.push("- "+p)})}
+  md=L.join("\n");cur={title:title,date:d,att:att,m:m};$("copy").disabled=false;$("dl").disabled=false;$("dlw").disabled=false;$("dlx").disabled=false}
+
+$("go").onclick=function(){
+  err("");var text=tx.value.trim();
+  if(text.split(/\s+/).length<20){err("Add a longer transcript or notes first (at least a few sentences).");return}
+  stopRec("Stopped");
+  var btn=$("go");btn.disabled=true;btn.textContent="Writing minutes…";
+  sheet.textContent="";sheet.appendChild(el("p","empty","Reading the transcript and drafting minutes…"));
+  Promise.resolve().then(function(){
+    var prompt="You write professional meeting minutes. From the transcript below, return ONLY JSON with this shape: {\"title\":string,\"attendees\":[string],\"summary\":string (2-4 sentences),\"discussion\":[{\"topic\":string,\"points\":[string]}],\"decisions\":[string],\"actions\":[{\"task\":string,\"owner\":string,\"due\":string}],\"questions\":[string]}. Rules: be faithful to the transcript, never invent facts, names, owners or dates; use empty string for unknown owner or due; use empty arrays when a section has nothing; keep each point to one concise sentence; group points by topic in the order discussed. Meeting title hint: "+($("title").value||"none")+". Attendees hint: "+($("people").value||"none")+".\n\nTRANSCRIPT:\n"+text.slice(0,120000);
+    return summarise(prompt,text)
+  }).then(function(m){minutes=m;render(m);if(notice)err(notice)}).catch(function(e){
+    sheet.textContent="";sheet.appendChild(el("p","empty","Your minutes will appear here."));
+    err("Couldn’t create the minutes. Check the transcript and try again.")
+  }).then(function(){btn.disabled=false;btn.textContent="Create minutes"})
+};
+
+$("copy").onclick=function(){
+  var b=$("copy");function ok(){b.textContent="Copied";setTimeout(function(){b.textContent="Copy minutes"},1500)}
+  (navigator.clipboard?navigator.clipboard.writeText(md):Promise.reject()).then(ok).catch(function(){var t=document.createElement("textarea");t.value=md;document.body.appendChild(t);t.select();try{document.execCommand("copy");ok()}catch(e){err("Couldn’t copy. Select the text and copy it manually.")}document.body.removeChild(t)})};
+
+function fname(){return ($("title").value.trim()||"meeting-minutes").replace(/[^\w-]+/g,"-").replace(/^-+|-+$/g,"").toLowerCase()||"meeting-minutes"}
+function saveFile(name,data){err("");
+  try{var blob=data instanceof Blob?data:new Blob([data],{type:"text/markdown;charset=utf-8"});
+    var u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();document.body.removeChild(a);
+    setTimeout(function(){URL.revokeObjectURL(u)},4000);return Promise.resolve()}
+  catch(e){err("Couldn’t download the file. Use Copy minutes instead.");return Promise.resolve()}}
+$("dl").onclick=function(){if(md)saveFile(fname()+".md",md)};
+
+// ---------- shared helpers ----------
+function X(s){return String(s==null?"":s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+function prettyDate(d){return d?new Date(d+"T00:00").toLocaleDateString(undefined,{year:"numeric",month:"long",day:"numeric"}):""}
+var XMLH='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+function zipBlob(z,mime){return z.generateAsync({type:"blob",mimeType:mime,compression:"DEFLATE"})}
+
+// ---------- Word (.docx) ----------
+function buildDocx(c){
+  var m=c.m,B=[];
+  function run(t,o){o=o||{};var rp=(o.b?"<w:b/>":"")+(o.i?"<w:i/>":"")+(o.color?'<w:color w:val="'+o.color+'"/>':"")+(o.sz?'<w:sz w:val="'+o.sz+'"/>':"");
+    return "<w:r>"+(rp?"<w:rPr>"+rp+"</w:rPr>":"")+'<w:t xml:space="preserve">'+X(t)+"</w:t></w:r>"}
+  function para(inner,o){o=o||{};var pp=(o.style?'<w:pStyle w:val="'+o.style+'"/>':"")+(o.num?'<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>':"")+(o.keep?"<w:keepNext/>":"");
+    return "<w:p>"+(pp?"<w:pPr>"+pp+"</w:pPr>":"")+inner+"</w:p>"}
+  function h(t){return para(run(t),{style:"Heading2",keep:1})}
+  function bullets(a){a.forEach(function(t){B.push(para(run(t),{num:1}))})}
+  B.push(para(run(c.title),{style:"Title"}));
+  var meta=[];if(c.date)meta.push("Date: "+prettyDate(c.date));if(c.att.length)meta.push("Attendees: "+c.att.join(", "));
+  if(meta.length)B.push(para(run(meta.join("   |   "),{color:"5B6B78",sz:21}),{style:"Meta"}));
+  if(m.summary){B.push(h("Summary"));B.push(para(run(m.summary)))}
+  if(m.discussion&&m.discussion.length){B.push(h("Discussion points"));
+    m.discussion.forEach(function(t){B.push(para(run(t.topic||"",{b:1}),{keep:1}));bullets(t.points||[])})}
+  if(m.decisions&&m.decisions.length){B.push(h("Decisions"));bullets(m.decisions)}
+  if(m.actions&&m.actions.length){B.push(h("Action items"));
+    var W=[5000,2000,2000],bd=["top","left","bottom","right","insideH","insideV"].map(function(s){return '<w:'+s+' w:val="single" w:sz="4" w:space="0" w:color="BFC8CF"/>'}).join("");
+    function cell(t,w,hd){return '<w:tc><w:tcPr><w:tcW w:w="'+w+'" w:type="dxa"/>'+(hd?'<w:shd w:val="clear" w:color="auto" w:fill="0F6E6E"/>':"")+'</w:tcPr>'+para(run(t,hd?{b:1,color:"FFFFFF"}:{}),{style:"Cell"})+'</w:tc>'}
+    var rows='<w:tr><w:trPr><w:tblHeader/></w:trPr>'+["Action","Owner","Due"].map(function(t,i){return cell(t,W[i],1)}).join("")+'</w:tr>';
+    m.actions.forEach(function(a){rows+='<w:tr><w:trPr><w:cantSplit/></w:trPr>'+[a.task,a.owner||"Unassigned",a.due||"Not set"].map(function(t,i){return cell(t,W[i])}).join("")+'</w:tr>'});
+    B.push('<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/><w:tblBorders>'+bd+'</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>'+W.map(function(w){return '<w:gridCol w:w="'+w+'"/>'}).join("")+'</w:tblGrid>'+rows+'</w:tbl>');
+    B.push(para(""))}
+  if(m.questions&&m.questions.length){B.push(h("Open questions"));bullets(m.questions)}
+  var NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  var doc=XMLH+'<w:document '+NS+'><w:body>'+B.join("")+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1300" w:right="1453" w:bottom="1300" w:left="1453" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
+  var styles=XMLH+'<w:styles '+NS+'><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
+   +'<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
+   +'<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="60"/></w:pPr><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:b/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>'
+   +'<w:style w:type="paragraph" w:styleId="Meta"><w:name w:val="Meta"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="6" w:color="14212B"/></w:pBdr><w:spacing w:after="240"/></w:pPr></w:style>'
+   +'<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="320" w:after="100"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="0F6E6E"/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style>'
+   +'<w:style w:type="paragraph" w:styleId="Cell"><w:name w:val="Cell"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr></w:style></w:styles>';
+  var numbering=XMLH+'<w:numbering '+NS+'><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>';
+  var z=new JSZip();
+  z.file("[Content_Types].xml",XMLH+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>');
+  z.file("_rels/.rels",XMLH+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  z.file("word/_rels/document.xml.rels",XMLH+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>');
+  z.file("word/document.xml",doc);z.file("word/styles.xml",styles);z.file("word/numbering.xml",numbering);
+  return zipBlob(z,"application/vnd.openxmlformats-officedocument.wordprocessingml.document")}
+
+// ---------- Excel (.xlsx) ----------
+function colL(i){return String.fromCharCode(65+i)}
+function sheetXml(rows,widths){
+  // rows: array of arrays of {v,s}; s: 0 normal,1 header,2 title,3 label(bold)
+  var cols='<cols>'+widths.map(function(w,i){return '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>'}).join("")+'</cols>';
+  var sd=rows.map(function(r,ri){return '<row r="'+(ri+1)+'">'+r.map(function(c,ci){
+    if(c==null||c.v===""||c.v==null)return "";
+    return '<c r="'+colL(ci)+(ri+1)+'" s="'+(c.s||0)+'" t="inlineStr"><is><t xml:space="preserve">'+X(c.v)+'</t></is></c>'}).join("")+'</row>'}).join("");
+  return XMLH+'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>'+cols+'<sheetData>'+sd+'</sheetData></worksheet>'}
+function buildXlsx(c){
+  var m=c.m,T=function(v,s){return {v:v,s:s||0}};
+  var s1=[[T(c.title,2)],[T("Date",3),T(prettyDate(c.date))],[T("Attendees",3),T(c.att.join(", "))],[]];
+  if(m.summary){s1.push([T("Summary",3),T(m.summary)])}
+  (m.decisions||[]).forEach(function(d,i){s1.push([T(i===0?"Decisions":"",3),T(d)])});
+  (m.questions||[]).forEach(function(d,i){s1.push([T(i===0?"Open questions":"",3),T(d)])});
+  var s2=[[T("Topic",1),T("Discussion point",1)]];
+  (m.discussion||[]).forEach(function(t){var p=t.points&&t.points.length?t.points:[""];p.forEach(function(x,i){s2.push([T(i===0?t.topic:"",3),T(x)])})});
+  var s3=[[T("#",1),T("Action",1),T("Owner",1),T("Due",1)]];
+  (m.actions||[]).forEach(function(a,i){s3.push([T(String(i+1)),T(a.task),T(a.owner||"Unassigned"),T(a.due||"Not set")])});
+  var names=["Minutes","Discussion","Action items"];
+  var styles=XMLH+'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
+   +'<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0F6E6E"/><bgColor indexed="64"/></patternFill></fill></fills>'
+   +'<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFBFC8CF"/></left><right style="thin"><color rgb="FFBFC8CF"/></right><top style="thin"><color rgb="FFBFC8CF"/></top><bottom style="thin"><color rgb="FFBFC8CF"/></bottom><diagonal/></border></borders>'
+   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+   +'<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
+   +'<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>'
+   +'<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+   +'<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  var z=new JSZip();
+  z.file("[Content_Types].xml",XMLH+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+names.map(function(n,i){return '<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'}).join("")+'</Types>');
+  z.file("_rels/.rels",XMLH+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  z.file("xl/workbook.xml",XMLH+'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+names.map(function(n,i){return '<sheet name="'+n+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>'}).join("")+'</sheets></workbook>');
+  z.file("xl/_rels/workbook.xml.rels",XMLH+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+names.map(function(n,i){return '<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>'}).join("")+'<Relationship Id="rId'+(names.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  z.file("xl/styles.xml",styles);
+  z.file("xl/worksheets/sheet1.xml",sheetXml(s1,[18,90]));
+  z.file("xl/worksheets/sheet2.xml",sheetXml(s2,[30,90]));
+  z.file("xl/worksheets/sheet3.xml",sheetXml(s3,[5,70,20,18]));
+  return zipBlob(z,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+
+function exporter(btnId,label,ext,build){
+  $(btnId).onclick=function(){
+    if(!cur)return;var b=$(btnId);b.disabled=true;
+    build(cur).then(function(blob){return saveFile(fname()+"."+ext,blob)})
+      .catch(function(){err("Couldn’t build the "+ext+" file. Try again.")})
+      .then(function(){b.disabled=false;b.textContent=label})}}
+exporter("dlw","Download Word (.docx)","docx",buildDocx);
+exporter("dlx","Download Excel (.xlsx)","xlsx",buildXlsx);
+})();
+</script>
+</body>
+</html>
