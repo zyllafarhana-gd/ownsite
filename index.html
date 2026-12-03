@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Meeting minutes (ChatGPT edition)</title>
+<title>Meeting minutes</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 :root{--bg:#EEF1F4;--panel:#fff;--ink:#14212B;--mute:#5B6B78;--line:#D5DCE2;--accent:#0F6E6E;--on:#fff;--warn:#A4510A;color-scheme:light}
@@ -15,11 +15,11 @@ h1{font:700 26px/1.2 Georgia,serif;margin:0 0 4px}
 .sub{color:var(--mute);margin:0 0 18px}
 .grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;align-items:start}
 @media(max-width:860px){.grid{grid-template-columns:1fr}}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
 label{display:block;font-weight:600;font-size:13px;margin:10px 0 4px}
-input[type=text],input[type=password],input[type=date],textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
-textarea{min-height:220px;resize:vertical}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+input[type=text],input[type=date],textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+textarea{min-height:240px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 160px;gap:10px}
 .btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;border-radius:6px;cursor:pointer}
 .btn.p{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
@@ -42,19 +42,9 @@ th{color:var(--mute);font-weight:500}
 </head>
 <body>
 <div class="wrap">
-<h1>Meeting minutes (ChatGPT edition)</h1>
-<p class="sub">Record or upload audio, or add a document, and get structured minutes from OpenAI.</p>
+<h1>Meeting minutes</h1>
+<p class="sub">Record a meeting or add a document, and get minutes with discussion points, decisions and action items. No account or API key needed.</p>
 <div class="grid">
-<div>
- <section class="panel">
-  <label for="key">OpenAI API key</label>
-  <input type="password" id="key" placeholder="sk-..." autocomplete="off">
-  <div class="two">
-   <div><label for="model">Summary model</label><input type="text" id="model" value="gpt-4o-mini"></div>
-   <div><label for="stt">Transcription model</label><input type="text" id="stt" value="whisper-1"></div>
-  </div>
-  <p class="hint">The key stays in this browser tab and is sent only to api.openai.com. To share this app with a team, put a small server in between that holds the key (see the notes in the chat).</p>
- </section>
  <section class="panel">
   <div class="two">
    <div><label for="title">Meeting title</label><input type="text" id="title" placeholder="Weekly product sync"></div>
@@ -63,107 +53,139 @@ th{color:var(--mute);font-weight:500}
   <label for="people">Attendees (optional)</label><input type="text" id="people" placeholder="Aisha, Wei, Daniel">
   <div class="bar">
    <button class="btn p" id="mic">Start recording</button><span id="rs">Not recording</span>
-   <button class="btn" id="pick">Upload audio or document</button>
-   <input type="file" id="file" multiple hidden accept="audio/*,video/mp4,.mp3,.m4a,.wav,.webm,.txt,.md,.vtt,.srt,.csv,.json,.docx">
+   <button class="btn" id="pick">Upload document</button>
+   <input type="file" id="file" multiple hidden accept=".txt,.md,.vtt,.srt,.csv,.json,.docx">
   </div>
-  <p class="hint">Audio files up to 25 MB are transcribed with Whisper. Documents: .txt .md .vtt .srt .csv .json .docx.</p>
+  <p class="hint" id="hint">Documents: .txt .md .vtt .srt .csv .json .docx. Tip: transcripts with speaker names (for example “Aisha: I will send the report by Friday.”) give the best action items.</p>
   <label for="tx">Transcript or notes (editable)</label>
   <textarea id="tx" placeholder="Transcript appears here…"></textarea>
   <div class="bar"><button class="btn p" id="go">Create minutes</button><button class="btn" id="clear">Clear</button></div>
   <div class="err" id="err" role="alert"></div>
  </section>
-</div>
-<div>
- <div class="sheet" id="sheet"><p class="empty">Your minutes will appear here.</p></div>
- <div class="bar"><button class="btn" id="copy" disabled>Copy minutes</button><button class="btn" id="dl" disabled>Download .md</button></div>
-</div>
+ <section>
+  <div class="sheet" id="sheet"><p class="empty">Your minutes will appear here.</p></div>
+  <div class="bar"><button class="btn" id="copy" disabled>Copy minutes</button><button class="btn" id="dl" disabled>Download .md</button></div>
+ </section>
 </div>
 </div>
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)},tx=$("tx"),md="";
 $("date").value=new Date().toISOString().slice(0,10);
-try{$("key").value=sessionStorage.getItem("oak")||""}catch(e){}
-$("key").addEventListener("change",function(){try{sessionStorage.setItem("oak",$("key").value)}catch(e){}});
 function err(m){$("err").textContent=m||""}
 function append(t){if(t)tx.value+=(tx.value&&!/\s$/.test(tx.value)?"\n":"")+t}
-function need(){var k=$("key").value.trim();if(!k){err("Enter your OpenAI API key first.");return null}return k}
 
-// Whisper transcription
-function transcribe(blob,name){
-  var k=need();if(!k)return Promise.reject();
-  if(blob.size>25*1024*1024){err(name+" is over 25 MB. Split or compress it first.");return Promise.reject()}
-  var fd=new FormData();fd.append("file",blob,name);fd.append("model",$("stt").value.trim()||"whisper-1");
-  $("rs").textContent="Transcribing "+name+"…";
-  return fetch("https://api.openai.com/v1/audio/transcriptions",{method:"POST",headers:{Authorization:"Bearer "+k},body:fd})
-   .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error&&j.error.message||r.status);return j})})
-   .then(function(j){append(j.text);$("rs").textContent="Transcribed "+name})
-   .catch(function(e){err("Transcription failed: "+(e&&e.message||"check key and file"));$("rs").textContent="Not recording"})
-}
-
-// recording
-var mr=null,chunks=[];
+// voice recording (browser speech recognition)
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null,on=false,base="";
+if(!SR){$("mic").disabled=true;$("hint").textContent="Voice recording isn’t supported in this browser. Use Chrome or Edge, or paste or upload a transcript."}
 $("mic").onclick=function(){
-  err("");
-  if(mr){mr.stop();return}
-  if(!need())return;
-  navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
-    chunks=[];mr=new MediaRecorder(s);
-    mr.ondataavailable=function(e){if(e.data.size)chunks.push(e.data)};
-    mr.onstop=function(){s.getTracks().forEach(function(t){t.stop()});var type=mr.mimeType||"audio/webm";mr=null;
-      $("mic").textContent="Start recording";$("rs").classList.remove("live");
-      transcribe(new Blob(chunks,{type:type}),"recording."+(type.indexOf("mp4")>-1?"mp4":"webm")).catch(function(){})};
-    mr.start();$("mic").textContent="Stop and transcribe";$("rs").textContent="Recording…";$("rs").classList.add("live")
-  }).catch(function(){err("Microphone access was declined or isn’t available.")})
+ err("");
+ if(on){on=false;rec.stop();return}
+ rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||"en-US";
+ base=tx.value.trim();
+ rec.onresult=function(e){var fin="",int="";for(var i=e.resultIndex;i<e.results.length;i++){var t=e.results[i][0].transcript;if(e.results[i].isFinal)fin+=t.trim()+"\n";else int+=t}
+  base=(base?base+"\n":"")+fin;base=base.replace(/\n+$/,"");tx.value=base+(int?(base?"\n":"")+int:"")};
+ rec.onerror=function(e){if(e.error==="not-allowed"||e.error==="service-not-allowed"){on=false;err("Microphone access was declined.")}else if(e.error!=="no-speech"&&e.error!=="aborted")err("Recording problem: "+e.error)};
+ rec.onend=function(){if(on){try{rec.start()}catch(x){}}else{$("mic").textContent="Start recording";$("rs").textContent="Stopped";$("rs").classList.remove("live")}};
+ on=true;rec.start();$("mic").textContent="Stop recording";$("rs").textContent="Listening…";$("rs").classList.add("live")
 };
 
-// uploads
+// documents
 function readDoc(f){var n=f.name.toLowerCase();
  if(n.endsWith(".docx"))return f.arrayBuffer().then(function(b){return JSZip.loadAsync(b)}).then(function(z){return z.file("word/document.xml").async("string")}).then(function(x){return x.replace(/<\/w:p>/g,"\n").replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">")});
- return f.text().then(function(t){if(/\.(vtt|srt)$/.test(n))t=t.replace(/^WEBVTT.*$/m,"").replace(/^\d+\s*$/gm,"").replace(/^[\d:.,]+\s*-->.*$/gm,"").replace(/<[^>]+>/g,"");return t.trim()})}
+ return f.text().then(function(t){if(/\.(vtt|srt)$/.test(n))t=t.replace(/^WEBVTT.*$/m,"").replace(/^\d+\s*$/gm,"").replace(/^[\d:.,]+\s*-->.*$/gm,"").replace(/<(?!v )[^>]+>/g,"").replace(/<v ([^>]+)>/g,"$1: ").replace(/\n{2,}/g,"\n");return t.trim()})}
 $("pick").onclick=function(){$("file").click()};
 $("file").onchange=function(e){err("");
- Array.prototype.reduce.call(e.target.files,function(p,f){return p.then(function(){
-  var isAudio=/^(audio|video)\//.test(f.type)||/\.(mp3|m4a|wav|webm|mp4)$/i.test(f.name);
-  return (isAudio?transcribe(f,f.name):readDoc(f).then(append)).catch(function(){})})},Promise.resolve());
+ Array.prototype.reduce.call(e.target.files,function(p,f){return p.then(function(){return readDoc(f).then(append).catch(function(){err("Couldn’t read "+f.name+". Try saving it as .txt.")})})},Promise.resolve());
  e.target.value=""};
-$("clear").onclick=function(){tx.value="";err("")};
+$("clear").onclick=function(){tx.value="";base="";err("")};
 
-// summary
+// summariser (runs entirely in the browser)
+var STOP=new Set("a an the and or but if then so of to in on at for with from by as is are was were be been being it its this that these those i you he she we they them our your their my me us not no yes do does did have has had will would can could should may might just also very really about into over than too up out okay ok yeah well like there here what which who when where how all any some more most one two get got going go let lets thanks thank think know need want make".split(" "));
+var DAYS="monday|tuesday|wednesday|thursday|friday|saturday|sunday";
+var MON="jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+var DUE=new RegExp("\\b((?:by|before|until|on|due)\\s+(?:next\\s+|this\\s+)?(?:"+DAYS+"|week|month|quarter|tomorrow|today|end of (?:the )?(?:day|week|month|quarter|year)|eod|eow)|(?:next|this)\\s+(?:"+DAYS+"|week|month)|tomorrow|(?:by|before|on)\\s+(?:"+MON+")\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?|(?:by|before|on)\\s+\\d{1,2}(?:st|nd|rd|th)?\\s+(?:"+MON+"))\\b","i");
+var DECIDE=/\b(decided|decision|agreed|agree to|approved|resolved|confirmed|we(?:'|’)ll go with|we will go with|going with|settled on|signed off)\b/i;
+var ACT=/\b(will|i(?:'|’)ll|we(?:'|’)ll|needs? to|should|must|going to|action item|follow up|follow-up|to do|todo|please|responsible for|assigned to|take care of)\b/i;
+var OPEN=/\b(open question|unclear|not sure|tbd|to be determined|still need to figure|unresolved|haven(?:'|’)t decided)\b/i;
+function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
+function clean(s){return cap(s.replace(/\s+/g," ").replace(/^(so|and|but|okay|ok|well|yeah|um|uh),?\s+/i,"").trim())}
+function parse(text){
+ var out=[],speakers={};
+ text.split(/\n+/).forEach(function(line){
+  line=line.trim();if(!line)return;
+  var m=line.match(/^\[?([A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)?)\]?\s*:\s+(.*)$/),sp="";
+  if(m&&m[1].length<30){sp=m[1];line=m[2];speakers[sp]=1}
+  line.split(/(?<=[.!?])\s+(?=[A-Z"“(])/).forEach(function(s){s=s.trim();if(s.split(/\s+/).length>=3)out.push({sp:sp,t:s})})
+ });
+ return {sents:out,speakers:Object.keys(speakers)}
+}
+function toks(s){return (s.toLowerCase().match(/[a-z][a-z'’-]{2,}/g)||[]).filter(function(w){return !STOP.has(w)})}
+function summarise(text){
+ var P=parse(text),S=P.sents,freq={};
+ S.forEach(function(s){s.w=toks(s.t);s.w.forEach(function(w){freq[w]=(freq[w]||0)+1})});
+ S.forEach(function(s,i){var u={};s.w.forEach(function(w){u[w]=1});var k=Object.keys(u);s.score=k.length?k.reduce(function(a,w){return a+freq[w]},0)/Math.pow(k.length,.7):0;s.i=i});
+ function top(arr,n){return arr.slice().sort(function(a,b){return b.score-a.score}).slice(0,n).sort(function(a,b){return a.i-b.i})}
+ var used={};
+ // decisions
+ var dec=S.filter(function(s){return DECIDE.test(s.t)&&!/\?$/.test(s.t)}).slice(0,8);dec.forEach(function(s){used[s.i]=1});
+ // actions
+ var acts=[];
+ S.forEach(function(s){
+  if(used[s.i]||/\?$/.test(s.t)||!ACT.test(s.t))return;
+  var owner="",m=s.t.match(/^([A-Z][a-z]+)(?:\s+and\s+[A-Z][a-z]+)?\s+(?:will|to|should|needs? to|is going to|can|must)\b/);
+  if(m&&!STOP.has(m[1].toLowerCase()))owner=m[1];
+  else if(/\b(i(?:'|’)ll|i will|i can|i(?:'|’)m going to|i need to|let me)\b/i.test(s.t))owner=s.sp;
+  else if(!owner){var n=s.t.match(/\b(?:ask|have|get|assign(?:ed)? to|for)\s+([A-Z][a-z]+)\s+to\b/);if(n)owner=n[1]}
+  var d=s.t.match(DUE);
+  if(!owner&&!d&&!/\b(action item|follow up|follow-up|to do|todo|needs? to|must)\b/i.test(s.t))return;
+  acts.push({task:clean(s.t.replace(/\s*[.!]$/,"")),owner:owner,due:d?d[1]:"",i:s.i});used[s.i]=1
+ });
+ acts=acts.slice(0,12);
+ // open questions
+ var qs=S.filter(function(s){return !used[s.i]&&(/\?$/.test(s.t)||OPEN.test(s.t))&&s.w.length>=2}).slice(0,6);qs.forEach(function(s){used[s.i]=1});
+ // discussion by segment
+ var n=Math.max(1,Math.min(5,Math.round(S.length/8))),size=Math.ceil(S.length/n),disc=[];
+ for(var c=0;c<n;c++){
+  var seg=S.slice(c*size,(c+1)*size).filter(function(s){return !used[s.i]});if(seg.length<2)continue;
+  var f={};seg.forEach(function(s){s.w.forEach(function(w){f[w]=(f[w]||0)+1})});
+  var kw=Object.keys(f).filter(function(w){return f[w]>1}).sort(function(a,b){return (f[b]*Math.log(1+(freq[b]?1/freq[b]:1)*10))-(f[a]*Math.log(1+(freq[a]?1/freq[a]:1)*10))}).slice(0,3);
+  if(!kw.length)kw=Object.keys(f).sort(function(a,b){return f[b]-f[a]}).slice(0,2);
+  disc.push({topic:cap(kw.join(", ")||"General discussion"),points:top(seg,3).map(function(s){return clean(s.t)})})
+ }
+ var sum=top(S,Math.min(4,Math.max(1,Math.round(S.length/6)))).map(function(s){return clean(s.t)}).join(" ");
+ return {summary:sum,discussion:disc,decisions:dec.map(function(s){return clean(s.t)}),actions:acts,questions:qs.map(function(s){return clean(s.t)}),attendees:P.speakers}
+}
+
+// render
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 function ul(a){var u=el("ul");a.forEach(function(x){u.appendChild(el("li",null,x))});return u}
 function sec(s,h,n){s.appendChild(el("h3",null,h));s.appendChild(n)}
 function render(m){
- var s=$("sheet");s.textContent="";var title=$("title").value.trim()||m.title||"Meeting minutes",d=$("date").value;
- var att=(m.attendees&&m.attendees.length)?m.attendees:$("people").value.split(",").map(function(x){return x.trim()}).filter(Boolean);
+ var s=$("sheet");s.textContent="";var title=$("title").value.trim()||"Meeting minutes",d=$("date").value;
+ var att=$("people").value.split(",").map(function(x){return x.trim()}).filter(Boolean);if(!att.length)att=m.attendees;
  s.appendChild(el("h2",null,title));
  s.appendChild(el("div","when",(d||"")+(att.length?(d?" | ":"")+"Attendees: "+att.join(", "):"")));
  if(m.summary)sec(s,"Summary",el("p",null,m.summary));
- if((m.discussion||[]).length){var w=el("div");m.discussion.forEach(function(t){w.appendChild(el("div","topic",t.topic));w.appendChild(ul(t.points||[]))});sec(s,"Discussion points",w)}
- if((m.decisions||[]).length)sec(s,"Decisions",ul(m.decisions));
- if((m.actions||[]).length){var tb=el("table"),h=el("tr");["Action","Owner","Due"].forEach(function(x){h.appendChild(el("th",null,x))});tb.appendChild(h);
+ if(m.discussion.length){var w=el("div");m.discussion.forEach(function(t){w.appendChild(el("div","topic",t.topic));w.appendChild(ul(t.points))});sec(s,"Discussion points",w)}
+ if(m.decisions.length)sec(s,"Decisions",ul(m.decisions));
+ if(m.actions.length){var tb=el("table"),h=el("tr");["Action","Owner","Due"].forEach(function(x){h.appendChild(el("th",null,x))});tb.appendChild(h);
   m.actions.forEach(function(a){var r=el("tr");[a.task,a.owner||"Unassigned",a.due||"Not set"].forEach(function(v){r.appendChild(el("td",null,v))});tb.appendChild(r)});
   var tw=el("div","tw");tw.appendChild(tb);sec(s,"Action items",tw)}
- if((m.questions||[]).length)sec(s,"Open questions",ul(m.questions));
+ if(m.questions.length)sec(s,"Open questions",ul(m.questions));
  var L=["# "+title,""];if(d)L.push("**Date:** "+d);if(att.length)L.push("**Attendees:** "+att.join(", "));L.push("");
  if(m.summary)L.push("## Summary",m.summary,"");
- if((m.discussion||[]).length){L.push("## Discussion points");m.discussion.forEach(function(t){L.push("**"+t.topic+"**");(t.points||[]).forEach(function(p){L.push("- "+p)});L.push("")})}
- if((m.decisions||[]).length){L.push("## Decisions");m.decisions.forEach(function(p){L.push("- "+p)});L.push("")}
- if((m.actions||[]).length){L.push("## Action items","| Action | Owner | Due |","|---|---|---|");m.actions.forEach(function(a){L.push("| "+a.task+" | "+(a.owner||"Unassigned")+" | "+(a.due||"Not set")+" |")});L.push("")}
- if((m.questions||[]).length){L.push("## Open questions");m.questions.forEach(function(p){L.push("- "+p)})}
+ if(m.discussion.length){L.push("## Discussion points");m.discussion.forEach(function(t){L.push("**"+t.topic+"**");t.points.forEach(function(p){L.push("- "+p)});L.push("")})}
+ if(m.decisions.length){L.push("## Decisions");m.decisions.forEach(function(p){L.push("- "+p)});L.push("")}
+ if(m.actions.length){L.push("## Action items","| Action | Owner | Due |","|---|---|---|");m.actions.forEach(function(a){L.push("| "+a.task+" | "+(a.owner||"Unassigned")+" | "+(a.due||"Not set")+" |")});L.push("")}
+ if(m.questions.length){L.push("## Open questions");m.questions.forEach(function(p){L.push("- "+p)})}
  md=L.join("\n");$("copy").disabled=$("dl").disabled=false}
 
 $("go").onclick=function(){
- err("");var k=need();if(!k)return;var t=tx.value.trim();
- if(t.split(/\s+/).length<20){err("Add a longer transcript or notes first.");return}
- var b=$("go");b.disabled=true;b.textContent="Writing minutes…";
- var sys="You write professional meeting minutes. Return ONLY JSON: {\"title\":string,\"attendees\":[string],\"summary\":string (2-4 sentences),\"discussion\":[{\"topic\":string,\"points\":[string]}],\"decisions\":[string],\"actions\":[{\"task\":string,\"owner\":string,\"due\":string}],\"questions\":[string]}. Be faithful to the transcript; never invent facts, names, owners or dates; use empty string for unknown owner/due and empty arrays for empty sections; one concise sentence per point; group by topic in order discussed.";
- fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+k,"Content-Type":"application/json"},
-  body:JSON.stringify({model:$("model").value.trim()||"gpt-4o-mini",response_format:{type:"json_object"},messages:[{role:"system",content:sys},{role:"user",content:"Title hint: "+($("title").value||"none")+"\nAttendees hint: "+($("people").value||"none")+"\n\nTRANSCRIPT:\n"+t.slice(0,300000)}]})})
- .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error&&j.error.message||r.status);return j})})
- .then(function(j){render(JSON.parse(j.choices[0].message.content))})
- .catch(function(e){err("Couldn’t create minutes: "+(e&&e.message||"unknown error"))})
- .then(function(){b.disabled=false;b.textContent="Create minutes"})
+ err("");var t=tx.value.trim();
+ if(t.split(/\s+/).length<30){err("Add a longer transcript or notes first (at least a few sentences).");return}
+ if(on){on=false;rec.stop()}
+ try{render(summarise(t))}catch(e){err("Couldn’t create the minutes. Check the transcript and try again.")}
 };
 $("copy").onclick=function(){navigator.clipboard.writeText(md).then(function(){$("copy").textContent="Copied";setTimeout(function(){$("copy").textContent="Copy minutes"},1500)}).catch(function(){err("Couldn’t copy. Select the text manually.")})};
 $("dl").onclick=function(){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([md],{type:"text/markdown"}));a.download=($("title").value.trim()||"meeting-minutes").replace(/[^\w-]+/g,"-").toLowerCase()+".md";a.click();URL.revokeObjectURL(a.href)};
