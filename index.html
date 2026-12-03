@@ -44,7 +44,7 @@ th{color:var(--mute);font-weight:500}
 <body>
 <div class="wrap">
 <h1>Meeting minutes</h1>
-<p class="sub">Record a meeting or add a document, and get minutes with discussion points, decisions and action items. No account or API key needed.</p>
+<p class="sub">Record a meeting or add a document, and get minutes by attendee: each person’s topics, status, next actions and timelines. No account or API key needed.</p>
 <div class="grid">
  <section class="panel">
   <div class="two">
@@ -57,7 +57,7 @@ th{color:var(--mute);font-weight:500}
    <button class="btn" id="pick">Upload document</button>
    <input type="file" id="file" multiple hidden accept=".txt,.md,.vtt,.srt,.csv,.json,.docx">
   </div>
-  <p class="hint" id="hint">Documents: .txt .md .vtt .srt .csv .json .docx. Tip: transcripts with speaker names (for example “Aisha: I will send the report by Friday.”) give the best action items.</p>
+  <p class="hint" id="hint">Documents: .txt .md .vtt .srt .csv .json .docx. Tip: put each attendee’s name on its own line (for example “Ruzita:”) and one account or topic per line below it, or start lines with the name (“Ruzita: eLending signing is planned for 12 Nov.”).</p>
   <label for="tx">Transcript or notes (editable)</label>
   <textarea id="tx" placeholder="Transcript appears here…"></textarea>
   <div class="bar"><button class="btn p" id="go">Create minutes</button><button class="btn" id="clear">Clear</button></div>
@@ -93,7 +93,13 @@ $("mic").onclick=function(){
 
 // documents
 function readDoc(f){var n=f.name.toLowerCase();
- if(n.endsWith(".docx"))return f.arrayBuffer().then(function(b){return JSZip.loadAsync(b)}).then(function(z){return z.file("word/document.xml").async("string")}).then(function(x){return x.replace(/<\/w:p>/g,"\n").replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">")});
+ if(n.endsWith(".docx"))return f.arrayBuffer().then(function(b){return JSZip.loadAsync(b)}).then(function(z){return z.file("word/document.xml").async("string")}).then(function(xml){
+  var doc=new DOMParser().parseFromString(xml,"application/xml"),W="http://schemas.openxmlformats.org/wordprocessingml/2006/main",out=[];
+  function pt(p){return Array.prototype.map.call(p.getElementsByTagNameNS(W,"t"),function(t){return t.textContent}).join("")}
+  Array.prototype.forEach.call(doc.getElementsByTagNameNS(W,"body")[0].children,function(e){
+   if(e.localName==="p"){var t=pt(e).trim();if(!t)return;var st=e.getElementsByTagNameNS(W,"pStyle")[0],v=st&&st.getAttributeNS(W,"val")||"";if(/^Heading/i.test(v)&&!/:/.test(t)&&t.length<40)t+=":";out.push(t)}
+   else if(e.localName==="tbl"){Array.prototype.forEach.call(e.getElementsByTagNameNS(W,"tr"),function(tr){var c=Array.prototype.map.call(tr.getElementsByTagNameNS(W,"tc"),function(tc){return Array.prototype.map.call(tc.getElementsByTagNameNS(W,"p"),pt).join(" ").trim()});if(c.join("").length&&!/^account or topic$/i.test(c[0]))out.push(c.join(" | "))})}});
+  return out.join("\n")});
  return f.text().then(function(t){if(/\.(vtt|srt)$/.test(n))t=t.replace(/^WEBVTT.*$/m,"").replace(/^\d+\s*$/gm,"").replace(/^[\d:.,]+\s*-->.*$/gm,"").replace(/<(?!v )[^>]+>/g,"").replace(/<v ([^>]+)>/g,"$1: ").replace(/\n{2,}/g,"\n");return t.trim()})}
 $("pick").onclick=function(){$("file").click()};
 $("file").onchange=function(e){err("");
@@ -109,92 +115,67 @@ var DUE=new RegExp("\\b((?:by|before|until|on|due)\\s+(?:next\\s+|this\\s+)?(?:"
 var DECIDE=/\b(decided|decision|agreed|agree to|approved|resolved|confirmed|we(?:'|’)ll go with|we will go with|going with|settled on|signed off)\b/i;
 var ACT=/\b(will|i(?:'|’)ll|we(?:'|’)ll|needs? to|should|must|going to|action item|follow up|follow-up|to do|todo|please|responsible for|assigned to|take care of)\b/i;
 var OPEN=/\b(open question|unclear|not sure|tbd|to be determined|still need to figure|unresolved|haven(?:'|’)t decided)\b/i;
-function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
-function clean(s){return cap(s.replace(/\s+/g," ").replace(/^(so|and|but|okay|ok|well|yeah|um|uh),?\s+/i,"").trim())}
-function parse(text){
- var out=[],speakers={},turns={};
- text.split(/\n+/).forEach(function(line){
-  line=line.trim();if(!line)return;
-  var m=line.match(/^\[?([A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)?)\]?\s*:\s+(.*)$/),sp="";
-  if(m&&m[1].length<30){sp=m[1];line=m[2];speakers[sp]=1;turns[sp]=(turns[sp]||0)+1}
-  line.split(/(?<=[.!?])\s+(?=[A-Z"“(])/).forEach(function(s){s=s.trim();if(s.split(/\s+/).length>=3)out.push({sp:sp,t:s})})
- });
- return {sents:out,speakers:Object.keys(speakers),turns:turns}
-}
-function toks(s){return (s.toLowerCase().match(/[a-z][a-z'’-]{2,}/g)||[]).filter(function(w){return !STOP.has(w)&&!/['’]/.test(w)})}
-function summarise(text){
- var P=parse(text),S=P.sents,freq={};
- S.forEach(function(s){s.w=toks(s.t);s.w.forEach(function(w){freq[w]=(freq[w]||0)+1})});
- S.forEach(function(s,i){var u={};s.w.forEach(function(w){u[w]=1});var k=Object.keys(u);s.score=k.length?k.reduce(function(a,w){return a+freq[w]},0)/Math.pow(k.length,.7):0;s.i=i});
- function top(arr,n){return arr.slice().sort(function(a,b){return b.score-a.score}).slice(0,n).sort(function(a,b){return a.i-b.i})}
- var used={};
- // decisions
- var dec=S.filter(function(s){return DECIDE.test(s.t)&&!/\?$/.test(s.t)}).slice(0,8);dec.forEach(function(s){used[s.i]=1});
- // actions
- var acts=[];
- S.forEach(function(s){
-  if(used[s.i]||/\?$/.test(s.t)||!ACT.test(s.t))return;
-  var owner="",m=s.t.match(/^([A-Z][a-z]+)(?:\s+and\s+[A-Z][a-z]+)?\s+(?:will|to|should|needs? to|is going to|can|must)\b/);
-  if(m&&!STOP.has(m[1].toLowerCase()))owner=m[1];
-  else if(/\b(i(?:'|’)ll|i will|i can|i(?:'|’)m going to|i need to|let me)\b/i.test(s.t))owner=s.sp;
-  else if(!owner){var n=s.t.match(/\b(?:ask|have|get|assign(?:ed)? to|for)\s+([A-Z][a-z]+)\s+to\b/);if(n)owner=n[1]}
-  var d=s.t.match(DUE);
-  if(!owner&&!d&&!/\b(action item|follow up|follow-up|to do|todo|needs? to|must)\b/i.test(s.t))return;
-  acts.push({task:clean(s.t.replace(/\s*[.!]$/,"")),owner:owner,due:d?d[1]:"",i:s.i});used[s.i]=1
- });
- acts=acts.slice(0,12);
- // open questions
- var qs=S.filter(function(s){return !used[s.i]&&(/\?$/.test(s.t)||OPEN.test(s.t))&&s.w.length>=2}).slice(0,6);qs.forEach(function(s){used[s.i]=1});
- // discussion by segment
- var n=Math.max(1,Math.min(5,Math.round(S.length/8))),size=Math.ceil(S.length/n),disc=[];
- for(var c=0;c<n;c++){
-  var seg=S.slice(c*size,(c+1)*size).filter(function(s){return !used[s.i]});if(seg.length<2)continue;
-  var f={};seg.forEach(function(s){s.w.forEach(function(w){f[w]=(f[w]||0)+1})});
-  var kw=Object.keys(f).filter(function(w){return f[w]>1}).sort(function(a,b){return (f[b]*Math.log(1+(freq[b]?1/freq[b]:1)*10))-(f[a]*Math.log(1+(freq[a]?1/freq[a]:1)*10))}).slice(0,3);
-  if(!kw.length)kw=Object.keys(f).sort(function(a,b){return f[b]-f[a]}).slice(0,2);
-  var all=S.slice(c*size,(c+1)*size),tn=cap(kw.join(", ")||"General discussion"),sc={};
-  all.forEach(function(x){x.topic=tn;if(x.sp)sc[x.sp]=(sc[x.sp]||0)+1});
-  disc.push({topic:tn,points:top(seg,3).map(function(x){return clean(x.t)}),speakers:Object.keys(sc).sort(function(p,q){return sc[q]-sc[p]}).map(function(k){return k+" ("+sc[k]+")"}).join(", ")})
+function cap(s){return /^[a-z][A-Z]/.test(s)?s:s.charAt(0).toUpperCase()+s.slice(1)}
+function clean(s){return cap(s.replace(/\s+/g," ").replace(/\.{2,}/g,".").replace(/^(so|and|but|okay|ok|well|yeah|um|uh),?\s+/i,"").trim())}
+function toks(x){return (x.toLowerCase().match(/[a-z][a-z'’-]{2,}/g)||[]).filter(function(w){return !STOP.has(w)&&!/['’]/.test(w)})}
+var COMMON=new Set("the this that these those we they he she it there next customer customers meeting follow kick will please okay also then and but so after before during today tomorrow decision action update discussion discussed noted requested planned awaiting new potential still some all one two".split(" "));
+var NOTE=/^(.{2,48}?)\s+(?:[:–—|]|-)\s+(.+)$/;
+var HDR=/^\[?([A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)?)\]?\s*:\s*$/;
+var INL=/^\[?([A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)?)\]?\s*:\s+(.*)$/;
+var DATE=new RegExp("\\b(Q[1-4]\\s*\\d{4}|(?:\\d{1,2}\\s+)?(?:"+MON+")\\.?\\s+\\d{4}|\\d{1,2}\\s+(?:"+MON+")\\b|next week|next month|this week|every (?:two )?weeks?)","i");
+function topicOf(t,names){
+ var m=t.match(NOTE);if(m&&m[1].split(/\s+/).length<=5&&!/[.!?]$/.test(m[1]))return {topic:m[1].trim(),rest:m[2].replace(/ \| /g,". ")};
+ var w=t.replace(/[“”"()]/g,"").split(/\s+/),seq=[],best=null,mon=new RegExp("^("+MON+")$","i");
+ for(var i=0;i<=w.length&&!best;i++){
+  var x=i<w.length?w[i].replace(/[,.;:!?]+$/,""):"",lw=x.toLowerCase();
+  var nx=(w[1]||"").replace(/[,.;:!?]+$/,"").toLowerCase(),strong=/^[A-Z]{2,}/.test(x)||/^[a-z]+[A-Z]/.test(x)||/^[A-Z][a-z]+[A-Z]/.test(x)||/\d/.test(x)&&/[A-Za-z]/.test(x);
+  var ok=x&&(/^[A-Z]/.test(x)||strong)&&x!=="I"&&!COMMON.has(lw)&&!STOP.has(lw)&&!names[x]&&!/^(mon|tues|wednes|thurs|fri|satur|sun)day$/.test(lw)&&!mon.test(x)&&(i>0||strong||(/^[A-Z]/.test(w[1]||"")&&!COMMON.has(nx)&&!STOP.has(nx)));
+  if(ok&&seq.length<4)seq.push(x);else{if(seq.length)best=seq.join(" ");else if(ok)seq.push(x);seq=ok&&best?[]:seq}
  }
- var sum=top(S,Math.min(4,Math.max(1,Math.round(S.length/6)))).map(function(s){return clean(s.t)}).join(" ");
- var st={};S.forEach(function(x){if(!x.sp)return;var n=x.t.split(/\s+/).length,o=st[x.sp]||(st[x.sp]={name:x.sp,turns:P.turns[x.sp]||0,words:0,topics:{},sents:[]});o.words+=n;if(x.topic)o.topics[x.topic]=(o.topics[x.topic]||0)+n;o.sents.push(x)});
- var tw=0;Object.keys(st).forEach(function(k){tw+=st[k].words});
- var spk=Object.keys(st).map(function(k){var o=st[k];return {name:o.name,turns:o.turns,words:o.words,share:tw?Math.round(o.words/tw*100):0,topics:Object.keys(o.topics).sort(function(p,q){return o.topics[q]-o.topics[p]}).slice(0,3).join("; "),points:top(o.sents,2).map(function(x){return clean(x.t)}).join("\n")}}).sort(function(p,q){return q.words-p.words});
- return {summary:sum,discussion:disc,decisions:dec.map(function(x){return clean(x.t)}),actions:acts,questions:qs.map(function(x){return clean(x.t)}),attendees:P.speakers,speakers:spk}
+ return {topic:best,rest:t}}
+function summarise(text){
+ var cur="",lines=[],names={},raw=text.split(/\n+/).map(function(l){return l.replace(/^[\s•\-*–\d.)]+(?=\S)/,"").trim()}).filter(Boolean);
+ var hdrMode=raw.some(function(l){return HDR.test(l)});
+ raw.forEach(function(line){
+  var h=line.match(HDR);if(h){cur=h[1];names[cur.split(" ")[0]]=1;return}
+  var sp=cur,m=!hdrMode&&line.match(INL);
+  if(m&&m[1].length<30&&m[2]){sp=m[1];names[sp.split(" ")[0]]=1;line=m[2]}
+  if(hdrMode&&!cur)return;
+  if(line.split(/\s+/).length>=3)lines.push({sp:sp,t:line})});
+ var order=[],map={};
+ lines.forEach(function(L){
+  var key=L.sp||"General";if(!map[key]){map[key]=[];order.push(key)}
+  var parts=L.t.split(" | ");if(parts.length>=3){map[key].push({topic:parts[0],status:parts[1],next:parts[2],timeline:parts[3]||"Not stated"});return}
+  var T=topicOf(L.t,names),sents=T.rest.split(/(?<=[.!?])\s+(?=[A-Z"“(])/).map(function(x){return x.trim()}).filter(Boolean);
+  var acts=sents.filter(function(x){return ACT.test(x)&&!/\?$/.test(x)}),stat=sents.filter(function(x){return acts.indexOf(x)<0});
+  if(!stat.length)stat=sents;
+  var d=L.t.match(DUE)||L.t.match(DATE);
+  map[key].push({topic:T.topic||cap(toks(L.t).slice(0,2).join(" "))||"General update",status:clean(stat.join(" ")),next:acts.length?clean(acts.join(" ")):"Not stated",timeline:d?cap(d[1]):"Not stated"})});
+ return {people:order.map(function(n){return {name:n,items:map[n]}})}
 }
 
 // model + tables
-function build(m){var att=$("people").value.split(",").map(function(x){return x.trim()}).filter(Boolean);if(!att.length)att=m.attendees;return Object.assign({title:$("title").value.trim()||"Meeting minutes",date:$("date").value,att:att},m)}
-function T(D){return {
- topic:{h:["Topic","Key points","Speakers"],w:[2000,5400,2500],r:D.discussion.map(function(t){return [t.topic,t.points.map(function(p){return "• "+p}).join("\n"),t.speakers||"Not identified"]})},
- spk:{h:["Speaker","Turns","Words","Share","Main topics","Key contributions"],w:[1500,750,800,800,2450,3600],r:D.speakers.map(function(p){return [p.name,p.turns,p.words,p.share+"%",p.topics,p.points]})},
- act:{h:["Action","Owner","Due"],w:[5400,2200,2300],r:D.actions.map(function(a){return [a.task,a.owner||"Unassigned",a.due||"Not set"]})}}}
-var NOSPK="No speaker names found. Put “Name:” before each person’s lines to see who said what.";
+var HDRS=["Account or topic","Discussion and status","Next action","Timeline"],WID=[2000,3600,2600,1700];
+var INTRO="Points discussed, next actions and timelines recorded by attendee. Timelines are recorded where provided.",NOTE_TXT="“Not stated” indicates that no timeline was provided.",NONAME="No attendee names were found. Put each attendee’s name on its own line (for example “Ruzita:”) or before each line.";
 var D=null;
+function build(m){var d=$("date").value,names=m.people.map(function(p){return p.name}).filter(function(n){return n!=="General"});
+ return Object.assign({title:$("title").value.trim()||"Meeting minutes",date:d,dateText:d?new Date(d+"T00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}):"",att:names},m)}
+function T(p){return {h:HDRS,w:WID,r:p.items.map(function(i){return [i.topic,i.status,i.next,i.timeline]})}}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
-function ul(a){var u=el("ul");a.forEach(function(x){u.appendChild(el("li",null,x))});return u}
-function sec(s,h,n){s.appendChild(el("h3",null,h));s.appendChild(n)}
 function tbl(t){var tb=el("table"),h=el("tr");t.h.forEach(function(x){h.appendChild(el("th",null,x))});tb.appendChild(h);t.r.forEach(function(r){var tr=el("tr");r.forEach(function(v){tr.appendChild(el("td",null,String(v)))});tb.appendChild(tr)});var w=el("div","tw");w.appendChild(tb);return w}
 function render(m){
- D=build(m);var t=T(D),s=$("sheet");s.textContent="";
+ D=build(m);var s=$("sheet");s.textContent="";
  s.appendChild(el("h2",null,D.title));
- s.appendChild(el("div","when",(D.date||"")+(D.att.length?(D.date?" | ":"")+"Attendees: "+D.att.join(", "):"")));
- if(D.summary)sec(s,"Summary",el("p",null,D.summary));
- if(t.topic.r.length)sec(s,"Discussion by topic",tbl(t.topic));
- sec(s,"Contributions by speaker",t.spk.r.length?tbl(t.spk):el("p","empty",NOSPK));
- if(D.decisions.length)sec(s,"Decisions",ul(D.decisions));
- if(t.act.r.length)sec(s,"Action items",tbl(t.act));
- if(D.questions.length)sec(s,"Open questions",ul(D.questions));
+ s.appendChild(el("div","when",D.dateText?"Date: "+D.dateText:""));
+ s.appendChild(el("p",null,INTRO));
+ if(!D.people.length){s.appendChild(el("p","empty","Nothing could be read from this text. Add more detail and try again."));return}
+ if(D.people.length===1&&D.people[0].name==="General")s.appendChild(el("p","empty",NONAME));
+ D.people.forEach(function(p){s.appendChild(el("h3",null,p.name==="General"?"Meeting":p.name));s.appendChild(tbl(T(p)))});
+ s.appendChild(el("h3",null,"Record note"));s.appendChild(el("p",null,NOTE_TXT));
  $("copy").disabled=$("dlw").disabled=$("dlx").disabled=false}
-function plain(D){var t=T(D),L=[D.title,(D.date||"")+(D.att.length?"  Attendees: "+D.att.join(", "):""),""];
- function tb(x){L.push(x.h.join(" | "));x.r.forEach(function(r){L.push(r.join(" | ").replace(/\n/g," / "))});L.push("")}
- if(D.summary)L.push("SUMMARY",D.summary,"");
- if(t.topic.r.length){L.push("DISCUSSION BY TOPIC");tb(t.topic)}
- if(t.spk.r.length){L.push("CONTRIBUTIONS BY SPEAKER");tb(t.spk)}
- if(D.decisions.length){L.push("DECISIONS");D.decisions.forEach(function(x){L.push("- "+x)});L.push("")}
- if(t.act.r.length){L.push("ACTION ITEMS");tb(t.act)}
- if(D.questions.length){L.push("OPEN QUESTIONS");D.questions.forEach(function(x){L.push("- "+x)})}
- return L.join("\n")}
+function plain(D){var L=[D.title,D.dateText?"Date: "+D.dateText:"",INTRO,""];
+ D.people.forEach(function(p){L.push(p.name.toUpperCase());p.items.forEach(function(i){L.push("- "+i.topic+" | "+i.status+" | Next: "+i.next+" | Timeline: "+i.timeline)});L.push("")});
+ L.push(NOTE_TXT);return L.join("\n")}
 
 // Word (.docx) and Excel (.xlsx) are built in the browser with JSZip
 function X(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
@@ -205,43 +186,34 @@ function wt(t){
  return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'+bd+'<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>'+t.w.map(function(x){return '<w:gridCol w:w="'+x+'"/>'}).join('')+'</w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr>'+t.h.map(function(v,i){return cell(v,i,1)}).join('')+'</w:tr>'+t.r.map(function(r){return '<w:tr>'+r.map(function(v,i){return cell(v,i)}).join('')+'</w:tr>'}).join('')+'</w:tbl>'+wp("",{af:60})}
 function save(zip,name,mime){return zip.generateAsync({type:"blob",compression:"DEFLATE",mimeType:mime}).then(function(b){var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href)},3000)})}
 function fname(){return (D.title||"meeting-minutes").replace(/[^\w-]+/g,"-").toLowerCase()}
-var NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',HDR='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',PK="http://schemas.openxmlformats.org/package/2006/relationships",OD="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+var NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',HDR0='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',PK="http://schemas.openxmlformats.org/package/2006/relationships",OD="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 function docx(){
- var t=T(D),b=[];function hd(x){b.push(wp(x,{bold:1,sz:26,color:"0F6E6E",b4:240,af:100}))}
- b.push(wp(D.title,{bold:1,sz:36,af:60}));
- b.push(wp((D.date||"")+(D.att.length?(D.date?"   |   ":"")+"Attendees: "+D.att.join(", "):""),{color:"666666",sz:20,af:160}));
- if(D.summary){hd("Summary");b.push(wp(D.summary))}
- if(t.topic.r.length){hd("Discussion by topic");b.push(wt(t.topic))}
- hd("Contributions by speaker");b.push(t.spk.r.length?wt(t.spk):wp(NOSPK));
- if(D.decisions.length){hd("Decisions");D.decisions.forEach(function(x){b.push(wp("• "+x))})}
- if(t.act.r.length){hd("Action items");b.push(wt(t.act))}
- if(D.questions.length){hd("Open questions");D.questions.forEach(function(x){b.push(wp("• "+x))})}
+ var b=[];
+ b.push(wp(D.title,{bold:1,sz:40,af:60}));
+ if(D.dateText)b.push(wp("Date: "+D.dateText,{sz:22,af:60}));
+ b.push(wp(INTRO,{color:"555555",sz:20,af:160}));
+ D.people.forEach(function(p){b.push(wp(p.name==="General"?"Meeting":p.name,{bold:1,sz:28,color:"0F6E6E",b4:240,af:100}));b.push(wt(T(p)))});
+ b.push(wp("Record note",{bold:1,sz:28,color:"0F6E6E",b4:240,af:100}));b.push(wp(NOTE_TXT));
  var z=new JSZip();
- z.file("[Content_Types].xml",HDR+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
- z.file("_rels/.rels",HDR+'<Relationships xmlns="'+PK+'"><Relationship Id="rId1" Type="'+OD+'/officeDocument" Target="word/document.xml"/></Relationships>');
- z.file("word/document.xml",HDR+'<w:document '+NS+'><w:body>'+b.join("")+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000" w:header="700" w:footer="700" w:gutter="0"/></w:sectPr></w:body></w:document>');
+ z.file("[Content_Types].xml",HDR0+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+ z.file("_rels/.rels",HDR0+'<Relationships xmlns="'+PK+'"><Relationship Id="rId1" Type="'+OD+'/officeDocument" Target="word/document.xml"/></Relationships>');
+ z.file("word/document.xml",HDR0+'<w:document '+NS+'><w:body>'+b.join("")+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000" w:header="700" w:footer="700" w:gutter="0"/></w:sectPr></w:body></w:document>');
  return save(z,fname()+".docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document")}
 function xlsx(){
- var t=T(D),sh=[
-  {n:"Overview",rows:[[D.title],["Date",D.date||""],["Attendees",D.att.join(", ")],[""],["Summary",D.summary||""]],w:[16,100],title:1},
-  {n:"By topic",h:t.topic.h,rows:t.topic.r,w:[28,80,30]},
-  {n:"By speaker",h:t.spk.h,rows:t.spk.r.length?t.spk.r:[[NOSPK]],w:[20,8,8,8,34,70]},
-  {n:"Decisions",h:["Decision"],rows:D.decisions.map(function(x){return [x]}),w:[110]},
-  {n:"Action items",h:t.act.h,rows:t.act.r,w:[70,20,24]},
-  {n:"Open questions",h:["Question"],rows:D.questions.map(function(x){return [x]}),w:[110]}
- ].filter(function(x,i){return i===0||x.rows.length});
+ var rows=[];D.people.forEach(function(p){p.items.forEach(function(i){rows.push([p.name==="General"?"Meeting":p.name,i.topic,i.status,i.next,i.timeline])})});
+ var sh=[{n:"Overview",rows:[[D.title],["Date",D.dateText],["Note",NOTE_TXT]],w:[14,100],title:1},{n:"Minutes",h:["Attendee"].concat(HDRS),rows:rows,w:[16,30,60,45,22]}];
  function col(i){return String.fromCharCode(65+i)}
- function c(v,r,i,st){var ref=col(i)+r;return typeof v==="number"?'<c r="'+ref+'" s="'+st+'"><v>'+v+'</v></c>':'<c r="'+ref+'" s="'+st+'" t="inlineStr"><is><t xml:space="preserve">'+X(v)+'</t></is></c>'}
- function sheet(x){var rows=[],n=0;
-  if(x.h){n++;rows.push('<row r="'+n+'">'+x.h.map(function(v,i){return c(v,n,i,1)}).join("")+'</row>')}
-  x.rows.forEach(function(r,k){n++;rows.push('<row r="'+n+'">'+r.map(function(v,i){return c(v,n,i,x.title&&k===0?3:2)}).join("")+'</row>')});
-  return HDR+'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>'+x.w.map(function(w,i){return '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>'}).join("")+'</cols><sheetData>'+rows.join("")+'</sheetData></worksheet>'}
+ function c(v,r,i,st){var ref=col(i)+r;return '<c r="'+ref+'" s="'+st+'" t="inlineStr"><is><t xml:space="preserve">'+X(v)+'</t></is></c>'}
+ function sheet(x){var rr=[],n=0;
+  if(x.h){n++;rr.push('<row r="'+n+'">'+x.h.map(function(v,i){return c(v,n,i,1)}).join("")+'</row>')}
+  x.rows.forEach(function(r,k){n++;rr.push('<row r="'+n+'">'+r.map(function(v,i){return c(v,n,i,x.title&&k===0?3:2)}).join("")+'</row>')});
+  return HDR0+'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>'+x.w.map(function(w,i){return '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>'}).join("")+'</cols><sheetData>'+rr.join("")+'</sheetData></worksheet>'}
  var z=new JSZip(),N="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
- z.file("[Content_Types].xml",HDR+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sh.map(function(x,i){return '<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'}).join("")+'</Types>');
- z.file("_rels/.rels",HDR+'<Relationships xmlns="'+PK+'"><Relationship Id="rId1" Type="'+OD+'/officeDocument" Target="xl/workbook.xml"/></Relationships>');
- z.file("xl/workbook.xml",HDR+'<workbook xmlns="'+N+'" xmlns:r="'+OD+'"><sheets>'+sh.map(function(x,i){return '<sheet name="'+x.n+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>'}).join("")+'</sheets></workbook>');
- z.file("xl/_rels/workbook.xml.rels",HDR+'<Relationships xmlns="'+PK+'">'+sh.map(function(x,i){return '<Relationship Id="rId'+(i+1)+'" Type="'+OD+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>'}).join("")+'<Relationship Id="rId'+(sh.length+1)+'" Type="'+OD+'/styles" Target="styles.xml"/></Relationships>');
- z.file("xl/styles.xml",HDR+'<styleSheet xmlns="'+N+'"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0F6E6E"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
+ z.file("[Content_Types].xml",HDR0+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sh.map(function(x,i){return '<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'}).join("")+'</Types>');
+ z.file("_rels/.rels",HDR0+'<Relationships xmlns="'+PK+'"><Relationship Id="rId1" Type="'+OD+'/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+ z.file("xl/workbook.xml",HDR0+'<workbook xmlns="'+N+'" xmlns:r="'+OD+'"><sheets>'+sh.map(function(x,i){return '<sheet name="'+x.n+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>'}).join("")+'</sheets></workbook>');
+ z.file("xl/_rels/workbook.xml.rels",HDR0+'<Relationships xmlns="'+PK+'">'+sh.map(function(x,i){return '<Relationship Id="rId'+(i+1)+'" Type="'+OD+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>'}).join("")+'<Relationship Id="rId'+(sh.length+1)+'" Type="'+OD+'/styles" Target="styles.xml"/></Relationships>');
+ z.file("xl/styles.xml",HDR0+'<styleSheet xmlns="'+N+'"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0F6E6E"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
  sh.forEach(function(x,i){z.file("xl/worksheets/sheet"+(i+1)+".xml",sheet(x))});
  return save(z,fname()+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
 function dl(fn){return function(){err("");try{fn().catch(function(){err("Couldn’t create the file. Try again.")})}catch(e){err("Couldn’t create the file. Reload the page and try again.")}}}
